@@ -1,0 +1,112 @@
+import kensa
+import std.serde as j
+
+pub fn required(f: kensa.Field) -> Bool {
+  match f.presence { kensa.Required => true, _ => false }
+}
+
+fn text_schema(rules: Array[kensa.TextRule], path: String) -> Result[j.Value, String] {
+  let mut low = 0
+  let mut high = Int.MAX
+  let mut choices: Option[Array[String]] = None
+  for rule in rules {
+    match rule {
+      kensa.MinLength(n) => {
+        if n < 0 {
+          return Err(path + ": negative minLength")
+        }
+        if n > low { low = n }
+      },
+      kensa.MaxLength(n) => { if n < high { high = n } },
+      kensa.OneOf(values) => {
+        let mut allowed: Array[String] = []
+        for s in values {
+          if !allowed.contains(s) && choices.unwrap_or(values).contains(s) { allowed = allowed.push(s) }
+        }
+        choices = Some(allowed)
+      },
+    }
+  }
+  if high < low {
+    return Err(path + ": incompatible lengths")
+  }
+  let mut entries = [("type", j.Text("string"))]
+  if low > 0 { entries = entries.push(("minLength", j.Int(low))) }
+  if high < Int.MAX { entries = entries.push(("maxLength", j.Int(high))) }
+  if let Some(values) = choices {
+    let mut options: Array[j.Value] = []
+    for s in values {
+      if s.len() >= low && s.len() <= high { options = options.push(j.Text(s)) }
+    }
+    if options.is_empty() {
+      return Err(path + ": empty enum")
+    }
+    entries = entries.push(("enum", j.List(options)))
+  }
+  Ok(j.Object(entries))
+}
+
+fn integer_schema(rules: Array[kensa.IntRule], path: String) -> Result[j.Value, String] {
+  let mut low = Int.MIN
+  let mut high = Int.MAX
+  for rule in rules {
+    match rule {
+      kensa.Minimum(n) => { if n > low { low = n } },
+      kensa.Maximum(n) => { if n < high { high = n } },
+    }
+  }
+  if low > high {
+    return Err(path + ": incompatible integer bounds")
+  }
+  let mut entries = [("type", j.Text("integer"))]
+  if low > Int.MIN { entries = entries.push(("minimum", j.Int(low))) }
+  if high < Int.MAX { entries = entries.push(("maximum", j.Int(high))) }
+  Ok(j.Object(entries))
+}
+
+pub fn field_schema(f: kensa.Field, path: String) -> Result[j.Value, String] {
+  let base = convert(f.schema, path)?
+  let mut entries = base.as_object().unwrap()
+  if f.nullable {
+    entries = [("anyOf", j.List([base, j.Object([("type", j.Text("null"))])]))]
+  }
+  if let kensa.DefaultValue(v) = f.presence {
+    if !(f.nullable && v.is_null()) && kensa.validate(f.schema, v).is_err() {
+      return Err(path + ": invalid default")
+    }
+    entries = entries.push(("default", v))
+  }
+  Ok(j.Object(entries))
+}
+
+/// Convert kensa metadata to OpenAPI 3.1 Schema Objects, without dropping constraints.
+pub fn convert(spec: kensa.Schema, path: String) -> Result[j.Value, String] {
+  match spec {
+    kensa.Text(rules) => text_schema(rules, path),
+    kensa.Integer(rules) => integer_schema(rules, path),
+    kensa.Flag => Ok(j.Object([("type", j.Text("boolean"))])),
+    kensa.Items(item) => Ok(j.Object([("type", j.Text("array")), ("items", convert(item, path + "[]")?)])),
+    kensa.Record(fields, relations) => {
+      for relation in relations {
+        match relation {
+          kensa.After(a, b) => return Err(path + ": unsupported After(" + a + ", " + b + ")"),
+        }
+      }
+      let mut props: Array[(String, j.Value)] = []
+      let mut names: Array[String] = []
+      let mut keys: Array[j.Value] = []
+      for f in fields {
+        if names.contains(f.name) || f.name.is_empty() {
+          return Err(path + ": duplicate or empty field " + f.name)
+        }
+        names = names.push(f.name)
+        props = props.push((f.name, field_schema(f, path + "." + f.name)?))
+        if required(f) { keys = keys.push(j.Text(f.name)) }
+      }
+      Ok(j.Object([
+        ("type", j.Text("object")), ("properties", j.Object(props)),
+        ("required", j.List(keys)), ("additionalProperties", j.Bool(false)),
+      ]))
+    },
+  }
+}

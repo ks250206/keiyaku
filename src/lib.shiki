@@ -1,0 +1,232 @@
+import kensa
+import std.serde as j
+import schema.{required, field_schema}
+pub import schema.{convert}
+
+pub enum Method { Get, Post, Put, Patch, Delete }
+
+impl Method {
+  pub fn verb(self: Self) -> String {
+    match self { Get => "GET", Post => "POST", Put => "PUT", Patch => "PATCH", Delete => "DELETE" }
+  }
+}
+
+pub struct Model {
+  pub name: String,
+  pub schema: kensa.Schema,
+}
+
+pub struct Response {
+  pub status: Int,
+  pub description: String,
+  pub model: String,
+}
+
+pub struct Operation {
+  pub id: String,
+  pub method: Method,
+  pub path: String,
+  pub path_params: Array[kensa.Field] = [],
+  pub query: Array[kensa.Field] = [],
+  pub body: Option[String] = None,
+  pub responses: Array[Response],
+}
+
+pub struct Api {
+  pub title: String,
+  pub version: String,
+  pub models: Array[Model],
+  pub operations: Array[Operation],
+}
+
+impl Api {
+  pub fn lookup(self: Self, name: String) -> Result[kensa.Schema, String] {
+    for model in self.models {
+      if model.name == name {
+        return Ok(model.schema)
+      }
+    }
+    Err("undefined model " + name)
+  }
+}
+
+impl Operation {
+  pub fn michi_path(self: Self) -> String { self.path.replace("{", ":").replace("}", "") }
+
+  pub fn response(self: Self, status: Int) -> Result[Response, String] {
+    for r in self.responses {
+      if r.status == status {
+        return Ok(r)
+      }
+    }
+    Err(self.id + ": undeclared status " + status.to_string())
+  }
+}
+
+fn identifier(name: String) -> Bool {
+  let mut first = true
+  for c in name.chars() {
+    let letter = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+    if !letter && (first || (c != '_' && !(c >= '0' && c <= '9'))) {
+      return false
+    }
+    first = false
+  }
+  !first
+}
+
+// Normalize parameter names for route collision checks.
+fn route_shape(op: Operation) -> Result[String, String] {
+  if !op.path.starts_with("/") || op.path.contains("//") {
+    return Err(op.id + ": invalid path")
+  }
+  let mut shape = op.path
+  let mut names: Array[String] = []
+  for part in op.path.split("/") {
+    if part.starts_with("{") && part.ends_with("}") {
+      let name = part.replace("{", "").replace("}", "")
+      if !identifier(name) || part != "{" + name + "}" || names.contains(name) {
+        return Err(op.id + ": invalid template " + part)
+      }
+      names = names.push(name)
+      shape = shape.replace(part, "{}")
+    } else {
+      if part == "." || part == ".." {
+        return Err(op.id + ": invalid path segment")
+      }
+      for c in part.chars() {
+        if !(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z') && !(c >= '0' && c <= '9') && !['-', '_', '.', '~'].contains(c) {
+          return Err(op.id + ": invalid path segment " + part)
+        }
+      }
+    }
+  }
+  let mut params: Array[String] = []
+  for p in op.path_params {
+    if !names.contains(p.name) {
+      return Err(op.id + ": unused path parameter " + p.name)
+    }
+    params = params.push(p.name)
+  }
+  for name in names {
+    if !params.contains(name) {
+      return Err(op.id + ": undefined path parameter " + name)
+    }
+  }
+  Ok(shape)
+}
+
+fn parameters(fields: Array[kensa.Field], location: String, op: String) -> Result[Array[j.Value], String] {
+  let mut result: Array[j.Value] = []
+  let mut names: Array[String] = []
+  for f in fields {
+    let path = op + "." + location + "." + f.name
+    if !identifier(f.name) || names.contains(f.name) {
+      return Err(path + ": invalid or duplicate parameter")
+    }
+    names = names.push(f.name)
+    if location == "path" && !required(f) {
+      return Err(path + ": path parameters must be required")
+    }
+    if f.nullable {
+      return Err(path + ": nullable URL parameters are unsupported")
+    }
+    match f.schema {
+      kensa.Items(_) | kensa.Record(_, _) => return Err(path + ": expected scalar URL parameter"),
+      _ => (),
+    }
+    result = result.push(j.Object([
+      ("name", j.Text(f.name)), ("in", j.Text(location)), ("required", j.Bool(required(f))),
+      ("schema", field_schema(f, path)?),
+    ]))
+  }
+  Ok(result)
+}
+
+fn content(api: Api, name: String) -> Result[j.Value, String] {
+  let _ = api.lookup(name)?
+  let reference = j.Object([("$ref", j.Text("#/components/schemas/" + name))])
+  Ok(j.Object([("application/json", j.Object([("schema", reference)]))]))
+}
+
+fn operation(api: Api, op: Operation) -> Result[j.Value, String] {
+  let params = parameters(op.path_params, "path", op.id)?.concat(parameters(op.query, "query", op.id)?)
+  let mut entries = [("operationId", j.Text(op.id)), ("parameters", j.List(params))]
+  if let Some(name) = op.body {
+    if op.method == Get {
+      return Err(op.id + ": GET cannot have a JSON body")
+    }
+    let body = j.Object([("required", j.Bool(true)), ("content", content(api, name)?)])
+    entries = entries.push(("requestBody", body))
+  }
+  if op.responses.is_empty() {
+    return Err(op.id + ": expected responses")
+  }
+  let mut responses: Array[(String, j.Value)] = []
+  let mut seen: Array[Int] = []
+  for r in op.responses {
+    if seen.contains(r.status) || r.status < 200 || r.status > 599 || [204, 205, 304].contains(r.status) {
+      return Err(op.id + ": invalid or duplicate JSON status " + r.status.to_string())
+    }
+    seen = seen.push(r.status)
+    responses = responses.push((r.status.to_string(), j.Object([
+      ("description", j.Text(r.description)), ("content", content(api, r.model)?),
+    ])))
+  }
+  Ok(j.Object(entries.push(("responses", j.Object(responses)))))
+}
+
+/// Preserve declaration order; never depend on hash iteration or the current time.
+pub fn openapi(api: Api) -> Result[j.Value, String] {
+  if api.operations.is_empty() {
+    return Err("expected operations")
+  }
+  let mut models: Array[(String, j.Value)] = []
+  let mut names: Array[String] = []
+  for model in api.models {
+    if !identifier(model.name) || names.contains(model.name) {
+      return Err("invalid or duplicate model " + model.name)
+    }
+    names = names.push(model.name)
+    models = models.push((model.name, convert(model.schema, model.name)?))
+  }
+  let mut ids: Array[String] = []
+  let mut paths: Array[String] = []
+  let mut shapes: Array[String] = []
+  for op in api.operations {
+    if !identifier(op.id) || ids.contains(op.id) {
+      return Err("invalid or duplicate operationId " + op.id)
+    }
+    ids = ids.push(op.id)
+    let shape = route_shape(op)?
+    if !paths.contains(op.path) {
+      if shapes.contains(shape) {
+        return Err("ambiguous path " + op.path)
+      }
+      paths = paths.push(op.path)
+      shapes = shapes.push(shape)
+    }
+  }
+  let mut routes: Array[(String, j.Value)] = []
+  for path in paths {
+    let mut methods: Array[(String, j.Value)] = []
+    let mut seen: Array[String] = []
+    for op in api.operations {
+      if op.path == path {
+        let verb = op.method.verb().to_lower()
+        if seen.contains(verb) {
+          return Err("duplicate route " + verb + " " + path)
+        }
+        seen = seen.push(verb)
+        methods = methods.push((verb, operation(api, op)?))
+      }
+    }
+    routes = routes.push((path, j.Object(methods)))
+  }
+  Ok(j.Object([
+    ("openapi", j.Text("3.1.0")),
+    ("info", j.Object([("title", j.Text(api.title)), ("version", j.Text(api.version))])),
+    ("paths", j.Object(routes)),
+    ("components", j.Object([("schemas", j.Object(models))])),
+  ]))
+}

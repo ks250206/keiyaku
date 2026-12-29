@@ -1,0 +1,81 @@
+import contract
+import keiyaku
+import kensa
+import michi.table
+import std.http
+import std.serde as j
+
+pub struct Query {
+  pub limit: Option[Int],
+}
+
+// Fail the request if the handler produces a status or payload outside the contract.
+fn respond(api: keiyaku.Api, op: keiyaku.Operation, status: Int, payload: j.Value) -> http.Response {
+  let decl = match op.response(status) { Ok(r) => r, Err(_) => return http.empty(500) }
+  let schema = api.lookup(decl.model).unwrap()
+  match kensa.validate(schema, payload) {
+    Ok(value) => http.json(status, j.stringify_json(value)).unwrap(),
+    Err(_) => http.empty(500),
+  }
+}
+
+fn invalid(api: keiyaku.Api, op: keiyaku.Operation, path: String, code: String) -> http.Response {
+  respond(api, op, 422, j.Object([("path", j.Text(path)), ("code", j.Text(code))]))
+}
+
+fn problem(api: keiyaku.Api, op: keiyaku.Operation, issues: Array[kensa.Issue]) -> http.Response {
+  let first = issues.get(0).unwrap()
+  invalid(api, op, first.path, first.code)
+}
+
+fn fixture(id: Int, room: String, title: String) -> j.Value {
+  j.Object([("id", j.Int(id)), ("room", j.Text(room)), ("title", j.Text(title)),
+    ("kind", j.Text("meeting")), ("tags", j.List([])), ("note", j.Null)])
+}
+
+fn handle(api: keiyaku.Api, op: keiyaku.Operation, ctx: table.Context) -> http.Response {
+  let room = ctx.param_opt("room").unwrap()
+  if let Err(errors) = kensa.validate(kensa.Schema.Record(op.path_params, []), j.Object([("room", j.Text(room))])) {
+    return problem(api, op, errors)
+  }
+  let pairs = match ctx.query() {
+    Ok(values) => values,
+    Err(_) => return invalid(api, op, "", "invalid_query"),
+  }
+  if op.id == "listBookings" {
+    let query = match kensa.from_form[Query](kensa.Schema.Record(op.query, []), pairs) {
+      Ok(value) => value,
+      Err(errors) => return problem(api, op, errors),
+    }
+    let mut rows = [fixture(1, room, "朝会")]
+    if query.limit.unwrap_or(50) > 1 { rows = rows.push(fixture(2, room, "定例")) }
+    return respond(api, op, 200, j.List(rows))
+  }
+  if op.id == "createBooking" {
+    let schema = api.lookup(op.body.unwrap()).unwrap()
+    let raw = match j.parse_json(ctx.req.json_body().unwrap_or("")) {
+      Ok(value) => value,
+      Err(_) => return invalid(api, op, "", "invalid_json"),
+    }
+    let input = match kensa.validate(schema, raw) {
+      Ok(value) => value.as_object().unwrap(),
+      Err(errors) => return problem(api, op, errors),
+    }
+    return respond(api, op, 201, j.Object(input.push(("id", j.Int(3))).push(("room", j.Text(room)))))
+  }
+  http.empty(500)
+}
+
+pub fn dispatch(req: http.Request) -> http.Response {
+  let api = contract.api()
+  let mut routes = table.routes[keiyaku.Operation]()
+  for op in api.operations {
+    routes = routes.on(op.method.verb(), op.michi_path(), op)
+  }
+  match routes.select(req, None) {
+    table.Found(op, ctx) => handle(api, op, ctx),
+    table.Automatic(res, _) => res,
+    table.Missing => http.empty(404),
+    table.Rejected(err) => table.default_error(err),
+  }
+}
