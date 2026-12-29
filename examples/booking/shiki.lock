@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "abiVersion": 4,
+  "packages": [
+    {
+      "name": "booking",
+      "version": "0.1.0",
+      "source": "root",
+      "sha256": "66497886cd981d3e4be77c9b25818eed034445054aa402dd2b36be642a813464",
+      "license": null,
+      "effects": [],
+      "dependencies": {
+        "keiyaku": 1,
+        "kensa": 2,
+        "michi": 3
+      }
+    },
+    {
+      "name": "keiyaku",
+      "version": "0.1.0",
+      "source": "path",
+      "sha256": "a207f7a5fdbb102bdb1ae56030e8705225304a121d8c30431fcc8674e20a7262",
+      "license": null,
+      "effects": [],
+      "dependencies": {
+        "kensa": 2
+      }
+    },
+    {
+      "name": "kensa",
+      "version": "0.1.0",
+      "source": "git",
+      "sha256": "5a387b3df564a121645f4576295dc3aae3080cbc07166b32f733a6c4c29fc508",
+      "git": "https://github.com/ks250206/kensa.git",
+      "rev": "d6fa99461943ae70239eafd8a14cd29f802cc012",
+      "license": null,
+      "effects": [],
+      "dependencies": {}
+    },
+    {
+      "name": "michi",
+      "version": "0.1.0",
+      "source": "git",
+      "sha256": "a68b0c5cb5a925e50774963b9de2f7024848715f556590f66d424dd107257753",
+      "git": "https://github.com/ks250206/michi.git",
+      "rev": "550de7dccb3bef669fb496e26f830012141c6749",
+      "license": "MIT",
+      "effects": [
+        "Async",
+        "Clock",
+        "Console",
+        "FileSystem",
+        "Network",
+        "Process"
+      ],
+      "dependencies": {}
+    }
+  ]
+}

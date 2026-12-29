@@ -1,0 +1,9 @@
+[package]
+name = "booking"
+version = "0.1.0"
+edition = "2026"
+
+[dependencies]
+keiyaku = { path = "../.." }
+kensa = { git = "https://github.com/ks250206/kensa.git", rev = "d6fa99461943ae70239eafd8a14cd29f802cc012" }
+michi = { git = "https://github.com/ks250206/michi.git", rev = "550de7dccb3bef669fb496e26f830012141c6749" }

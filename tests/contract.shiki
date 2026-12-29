@@ -1,0 +1,73 @@
+import keiyaku
+import kensa
+import std.serde as j
+
+fn find() -> keiyaku.Operation {
+  keiyaku.Operation {
+    id: "find", method: keiyaku.Method.Get, path: "/items/{id}",
+    path_params: [kensa.field("id", kensa.Schema.Integer([]))],
+    responses: [keiyaku.Response { status: 200, description: "Label", model: "Label" }], ..
+  }
+}
+
+fn spec(ops: Array[keiyaku.Operation]) -> Result[j.Value, String] {
+  keiyaku.openapi(keiyaku.Api {
+    title: "Test", version: "1", operations: ops,
+    models: [keiyaku.Model { name: "Label", schema: kensa.Schema.Text([]) }],
+  })
+}
+
+fn error(ops: Array[keiyaku.Operation]) -> String {
+  match spec(ops) { Ok(_) => "", Err(message) => message }
+}
+
+@test fn stable_output_and_route() {
+  let op = find()
+  assert op.michi_path() == "/items/:id"
+  assert op.response(200).unwrap().model == "Label"
+  assert op.response(404).is_err()
+  assert j.stringify_json(spec([op]).unwrap()) == j.stringify_json(spec([find()]).unwrap())
+}
+
+@test fn operation_and_route_conflicts() {
+  let op = find()
+  assert error([op, op]).contains("duplicate operationId find")
+  assert error([op, keiyaku.Operation { id: "other", ..op }]).contains("duplicate route")
+  let other = keiyaku.Operation {
+    id: "other", path: "/items/{key}", path_params: [kensa.field("key", kensa.Schema.Text([]))], ..op
+  }
+  assert error([op, other]).contains("ambiguous path")
+}
+
+@test fn path_parameters_must_match() {
+  let op = find()
+  assert error([keiyaku.Operation { path_params: [], ..op }]).contains("undefined path parameter id")
+  assert error([keiyaku.Operation { path: "/items", ..op }]).contains("unused path parameter id")
+  assert error([keiyaku.Operation { path_params: [op.path_params[0].optional()], ..op }]).contains("must be required")
+}
+
+@test fn invalid_responses_and_references() {
+  let op = find()
+  assert error([keiyaku.Operation { responses: op.responses.concat(op.responses), ..op }]).contains("duplicate JSON status")
+  let r = keiyaku.Response { model: "Missing", ..op.responses[0] }
+  assert error([keiyaku.Operation { responses: [r], ..op }]).contains("undefined model Missing")
+}
+
+@test fn unsupported_relation_has_location() {
+  let interval = kensa.Schema.Record([], [kensa.Relation.After("end", "start")])
+  let nested = kensa.Schema.Record([kensa.field("slots", kensa.Schema.Items(interval))], [])
+  let message = match keiyaku.convert(nested, "Schedule") { Err(e) => e, Ok(_) => "" }
+  assert message == "Schedule.slots[]: unsupported After(end, start)"
+}
+
+@test fn intersect_constraints_and_validate_defaults() {
+  let label = kensa.Schema.Text([
+    kensa.TextRule.OneOf(["a", "ab", "abc"]), kensa.TextRule.OneOf(["a", "ab"]), kensa.TextRule.MinLength(2),
+  ])
+  let schema = kensa.Schema.Record([kensa.field("label", label).with_default(j.Text("ab"))], [])
+  let json = j.stringify_json(keiyaku.convert(schema, "Test").unwrap())
+  assert json.contains("\"enum\":[\"ab\"]")
+  assert json.contains("\"default\":\"ab\"")
+  let broken = kensa.Schema.Record([kensa.field("label", label).with_default(j.Text("a"))], [])
+  assert keiyaku.convert(broken, "Test").is_err()
+}

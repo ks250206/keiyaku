@@ -1,0 +1,69 @@
+import client
+import server
+import std.http
+import std.web
+
+async fn local(req: http.Request) -> Result[http.Response, String] effects { Async } {
+  Ok(server.dispatch(req))
+}
+
+async fn smoke() -> Result[Unit, String] effects { Async } {
+  let room = "桜 A"
+  let list = client.ListBookingsParams { room, limit: Some(1) }
+  match await client.listBookings(local, list)? {
+    client.ListBookingsOk200(rows) => {
+      assert rows.len() == 1
+      assert rows.get(0).unwrap().room == room
+    },
+    _ => return Err("expected 200"),
+  }
+  match await client.listBookings(local, client.ListBookingsParams { limit: Some(0), ..list })? {
+    client.ListBookingsError422(e) => {
+      assert e.path == "/limit" && e.code == "minimum"
+    },
+    _ => return Err("expected invalid limit"),
+  }
+  match await client.listBookings(local, client.ListBookingsParams { room, limit: None })? {
+    client.ListBookingsOk200(rows) => {
+      assert rows.len() == 2
+    },
+    _ => return Err("expected unfiltered list"),
+  }
+  let params = client.CreateBookingParams { room }
+  let body = client.NewBooking { title: "夕会", kind: "meeting", tags: ["dev"], note: None, notify: None }
+  match await client.createBooking(local, params, body)? {
+    client.CreateBookingOk201(row) => {
+      assert row.room == room && row.title == body.title
+      assert row.note.is_none() && row.notify.is_none()
+    },
+    _ => return Err("expected 201"),
+  }
+  let with_note = client.NewBooking { note: Some("受付"), notify: Some(false), ..body }
+  match await client.createBooking(local, params, with_note)? {
+    client.CreateBookingOk201(row) => {
+      assert row.note.unwrap() == "受付" && !row.notify.unwrap()
+    },
+    _ => return Err("expected optional and nullable fields"),
+  }
+  match await client.createBooking(local, params, client.NewBooking { title: "", ..body })? {
+    client.CreateBookingError422(e) => {
+      assert e.path == "/title" && e.code == "min_length"
+    },
+    _ => return Err("expected invalid title"),
+  }
+  Ok(())
+}
+
+async fn main() -> Result[Unit, String] effects { Async, Console, Network } {
+  await smoke()?
+  println("Shiki SDK OK")
+  let args = await Cli.args()?
+  if let Some(addr) = args.get(0) {
+    let listener = await Http.listen(addr)?
+    println("ready")
+    let result = await web.serve(listener, server.dispatch, 4)
+    (await Http.close(listener))?
+    return result
+  }
+  Ok(())
+}

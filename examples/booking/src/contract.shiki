@@ -1,0 +1,39 @@
+import kensa
+import keiyaku
+
+pub fn api() -> keiyaku.Api {
+  let text = kensa.Schema.Text([])
+  let positive = kensa.Schema.Integer([kensa.IntRule.Minimum(1)])
+  let room = kensa.field("room", kensa.Schema.Text([kensa.TextRule.MinLength(1)]))
+  let fields = [
+    kensa.field("title", kensa.Schema.Text([kensa.TextRule.MinLength(2), kensa.TextRule.MaxLength(80)])),
+    kensa.field("kind", kensa.Schema.Text([kensa.TextRule.OneOf(["meeting", "training"])])),
+    kensa.field("tags", kensa.Schema.Items(text)),
+    kensa.field("note", text).allow_null(),
+    kensa.field("notify", kensa.Schema.Flag).optional(),
+  ]
+  let booking = [kensa.field("id", positive), room].concat(fields)
+  let path = "/rooms/{room}/bookings"
+  let problem = keiyaku.Response { status: 422, description: "Invalid input", model: "Problem" }
+  keiyaku.Api {
+    title: "Booking API", version: "0.1.0",
+    models: [
+      keiyaku.Model { name: "NewBooking", schema: kensa.Schema.Record(fields, []) },
+      keiyaku.Model { name: "Booking", schema: kensa.Schema.Record(booking, []) },
+      keiyaku.Model { name: "Bookings", schema: kensa.Schema.Items(kensa.Schema.Record(booking, [])) },
+      keiyaku.Model { name: "Problem", schema: kensa.Schema.Record([kensa.field("path", text), kensa.field("code", text)], []) },
+    ],
+    operations: [
+      keiyaku.Operation {
+        id: "listBookings", method: keiyaku.Method.Get, path, path_params: [room],
+        query: [kensa.field("limit", kensa.Schema.Integer([kensa.IntRule.Minimum(1), kensa.IntRule.Maximum(50)])).optional()],
+        responses: [keiyaku.Response { status: 200, description: "Room bookings", model: "Bookings" }, problem], ..
+      },
+      keiyaku.Operation {
+        id: "createBooking", method: keiyaku.Method.Post, path, path_params: [room],
+        body: Some("NewBooking"),
+        responses: [keiyaku.Response { status: 201, description: "Booking created", model: "Booking" }, problem], ..
+      },
+    ],
+  }
+}
