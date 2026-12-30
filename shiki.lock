@@ -6,8 +6,8 @@
       "name": "keiyaku",
       "version": "0.1.0",
       "source": "root",
-      "sha256": "88b5fc6e2b731df5ff67ee5683a864f4cf1186e39ae025a30b4298c67fd931bf",
-      "license": null,
+      "sha256": "e0fc295c9bc148480e3a5a9dfb5a71e86232540b45498f1fb9693c99d8761be8",
+      "license": "MIT",
       "effects": [],
       "dependencies": {
         "kensa": 1
@@ -17,9 +17,9 @@
       "name": "kensa",
       "version": "0.1.0",
       "source": "git",
-      "sha256": "5a387b3df564a121645f4576295dc3aae3080cbc07166b32f733a6c4c29fc508",
+      "sha256": "47ba7078b32cf273dfdfdd2addf17926e7646a930d9f249a0c1e5f221ef4476d",
       "git": "https://github.com/ks250206/kensa.git",
-      "rev": "d6fa99461943ae70239eafd8a14cd29f802cc012",
+      "rev": "f5a81e710219eff942d804a4db6fa757c2a32ef0",
       "license": null,
       "effects": [],
       "dependencies": {}
