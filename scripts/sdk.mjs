@@ -120,7 +120,7 @@ ${lines.join("\n")}
 
 export function clients(doc) {
   const { modelsByName, fields, resolve, reserve } = types(doc.components.schemas);
-  const ts = [], sh = [];
+  const ts = [], sh = [], inputsByOp = [], handlers = [], routes = [], cases = [];
   const encode = encoders(fields, sh);
   for (const [name, members] of fields) {
     sh.push(record(name, members, false));
@@ -173,6 +173,17 @@ export function clients(doc) {
         tsArgs.push("headers: " + name);
         shArgs.push("headers: " + name);
       }
+      // Generate a transport-neutral registration table and a distinct nominal input per operation.
+      const input = upper(id) + "Input";
+      const members = [];
+      if (params.length) members.push("pub params: client." + args);
+      if (body) members.push("pub body: " + type(modelsByName.get(body), false).replace(/[A-Za-z][A-Za-z0-9_]*/g,
+        token => fields.has(token) ? "client." + token : token));
+      if (inputs.length) members.push("pub headers: client." + upper(id) + "Headers");
+      inputsByOp.push("pub struct " + input + " { " + members.join(", ") + " }");
+      handlers.push("  fn " + id + "(self: Self, input: " + input + ") -> client." + result);
+      cases.push("Route" + upper(id));
+      routes.push("    (" + quote(method.toUpperCase()) + ", " + quote(path) + ", Route" + upper(id) + "),");
       const requestHeaders = values.map(v => quote(v.name) + ": " + v.expr);
       if (body) requestHeaders.unshift('"Content-Type": "application/json"');
       const shHeaders = values.map(v => ".with_header(" + quote(v.name) + ", " + v.expr + ")").join("");
@@ -213,6 +224,13 @@ export function clients(doc) {
           jsPath.push(`.replace(${placeholder}, encodeURIComponent(String(${v})))`);
           shPath.push(`.replace(${placeholder}, url.encode(${v}${p.type.scalar === "string" ? "" : ".to_string()"})?)`);
         } else {
+          if (p.type.array) {
+            const list = p.optional ? "items" : v;
+            jsQuery.push("  for (const item of " + v + (p.optional ? " ?? []" : "") + ") target.searchParams.append(" + quote(p.name) + ", String(item));");
+            const loop = "for item in " + list + " { query = query.push((" + quote(p.name) + ", item" + (p.type.array.scalar === "string" ? "" : ".to_string()") + ")) }";
+            shQuery.push(p.optional ? "  if let Some(items) = " + v + " { " + loop + " }" : "  " + loop);
+            continue;
+          }
           jsQuery.push(`  ${p.optional ? "if (" + v + " !== undefined) " : ""}target.searchParams.set(${quote(p.name)}, String(${v}));`);
           const raw = p.optional ? "value" : v;
           const push = `query = query.push((${quote(p.name)}, ${raw}${p.type.scalar === "string" ? "" : ".to_string()"}))`;
@@ -221,10 +239,10 @@ export function clients(doc) {
       }
       const verb = quote(method.toUpperCase());
       ts.push([
-        `export async function ${id}(${tsArgs.join(", ")}): Promise<${result}> {`,
+        `export async function ${id}(${tsArgs.join(", ")}, send: typeof fetch = fetch): Promise<${result}> {`,
         `  const target = new URL(${quote(path)}${jsPath.join("")}, baseUrl);`,
         ...jsQuery,
-        "  const response = await fetch(target, {",
+        "  const response = await send(target, {",
         `    method: ${verb}, redirect: "manual",`,
         ...(requestHeaders.length ? ["    headers: { " + requestHeaders.join(", ") + " }," + (body ? " body: JSON.stringify(body)," : "")] : []),
         "  });",
@@ -250,6 +268,12 @@ export function clients(doc) {
   const imports = ["import std.http", "import std.bytes"];
   if (!sh.some(s => s.includes("bytes."))) imports.pop();
   if (sh.some(s => s.includes("url."))) imports.push("import std.url");
-  return { shiki: header + imports.join("\n") + "\n\n" + sh.join("\n\n") + "\n",
+  const registration = [
+    "import client", ...inputsByOp,
+    "pub trait Handlers {\n" + handlers.join("\n") + "\n}",
+    "pub enum Route { " + cases.join(", ") + " }",
+    "pub fn routes[H: Handlers](_handlers: H) -> Array[(String, String, Route)] {\n  [\n" + routes.join("\n") + "\n  ]\n}",
+  ].join("\n\n");
+  return { routes: header + registration + "\n", shiki: header + imports.join("\n") + "\n\n" + sh.join("\n\n") + "\n",
     typescript: header + ts.join("\n\n") + "\n" };
 }

@@ -33,10 +33,10 @@ export type ListBookingsResult =
   | { ok: true; status: 200; data: Bookings }
   | { ok: false; status: 422; error: Problem };
 
-export async function listBookings(baseUrl: string, params: ListBookingsParams): Promise<ListBookingsResult> {
+export async function listBookings(baseUrl: string, params: ListBookingsParams, send: typeof fetch = fetch): Promise<ListBookingsResult> {
   const target = new URL("/rooms/{room}/bookings".replace("{room}", encodeURIComponent(String(params.room))), baseUrl);
   if (params.limit !== undefined) target.searchParams.set("limit", String(params.limit));
-  const response = await fetch(target, {
+  const response = await send(target, {
     method: "GET", redirect: "manual",
   });
   switch (response.status) {
@@ -54,9 +54,9 @@ export type CreateBookingResult =
   | { ok: true; status: 201; data: Booking }
   | { ok: false; status: 422; error: Problem };
 
-export async function createBooking(baseUrl: string, params: CreateBookingParams, body: NewBooking): Promise<CreateBookingResult> {
+export async function createBooking(baseUrl: string, params: CreateBookingParams, body: NewBooking, send: typeof fetch = fetch): Promise<CreateBookingResult> {
   const target = new URL("/rooms/{room}/bookings".replace("{room}", encodeURIComponent(String(params.room))), baseUrl);
-  const response = await fetch(target, {
+  const response = await send(target, {
     method: "POST", redirect: "manual",
     headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   });

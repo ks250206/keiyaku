@@ -84,7 +84,7 @@ async function reserve(baseUrl: string) {
 
 ## v0.1 の対応範囲
 
-- GET、POST、PUT、PATCH、DELETE に対応します。パス引数は `{room}` のように 1 区間を占める必須値です。パスとクエリには文字列・整数・真偽値を指定できます。本文がある場合は application/json に対応します。
+- GET、POST、PUT、PATCH、DELETE に対応します。パス引数は `{room}` のように 1 区間を占める必須値です。パスとクエリには文字列・整数・真偽値を指定できます。クエリではこれらの配列も使えます。本文がある場合は application/json に対応します。
 - kensa の文字数、列挙、整数の上下限、配列、入れ子のレコード、既定値に対応します。`optional()` は `required` から外し、`allow_null()` は `anyOf` に `null` を加えます。予約の `note` は必須かつ null 可、`notify` は省略可かつ null 不可です。
 - 操作 ID の重複、パス引数の不一致、未定義モデル、項目間比較 `After` などは診断を返します。SDK の識別子は英字で始まる英数字と `_` を使い、予約語や名前の衝突を避けてください。
 - 列挙文字列は TypeScript ではリテラルの共用体、Shiki では `String` です。制約はサーバーで検証します。TypeScript の整数は安全な整数の範囲で扱ってください。
@@ -100,3 +100,9 @@ async function reserve(baseUrl: string) {
 - `security` は Bearer またはヘッダー方式の API キーです。SDK の同じ引数の `credential` に実行時に値を渡します。Bearer の接頭辞は SDK が付けます。
 - `response_headers` はステータスと名前の組です。Shiki は列挙子の末尾に名前と Option の配列を、TypeScript は headers に文字列または null を返します。
 - `media_type` は application/json のみです。異なる形式、本文なしステータスへのモデル指定、未定義ステータスへのヘッダー指定は生成前にエラーになります。
+
+## 型付きルートとテスト用の送信関数
+
+`node scripts/generate.mjs examples/booking/src/spec.shiki examples/booking --routes` は SDK に加えて [src/routes.shiki](examples/booking/src/routes.shiki) を生成します。アプリで `routes.Handlers` を実装し、`routes.routes(実装値)` の各組（メソッド、OpenAPI パス、操作の列挙値）をアダプターで登録します。パスの変換、入力の読み取り、ハンドラの呼び出しはアダプターが担当します。keiyaku 本体に michi の依存はありません。
+
+各操作は専用の入力型と SDK と共通の結果型を持ちます。[型検査の例](tests/routes.test.mjs) では異なる入力型での実装をコンパイルエラーとして確認します。Shiki は最初の送信関数、TypeScript は末尾の省略可能な fetch 引数を差し替えると通信なしでも試せます。スカラー配列のクエリは同じキーを順番に繰り返します。

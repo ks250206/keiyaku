@@ -12,8 +12,8 @@ node_modules/.bin/tsc --noEmit
 
 generated=$(mktemp -d)
 trap 'rm -rf "$generated"' EXIT
-node scripts/generate.mjs examples/booking/src/spec.shiki "$generated"
-for file in openapi.json client.ts src/client.shiki; do
+node scripts/generate.mjs examples/booking/src/spec.shiki "$generated" --routes
+for file in openapi.json client.ts src/client.shiki src/routes.shiki; do
   diff -u "examples/booking/$file" "$generated/$file"
 done
 npm test
