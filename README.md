@@ -4,7 +4,7 @@ Shiki で API を定義し、OpenAPI 3.1 と Shiki・TypeScript のクライア�
 
 ## 試す
 
-[Shiki CLI v0.14.0](https://github.com/ks250206/shiki-lang/releases/tag/v0.14.0)（Edition 2026、Linux x86_64）と Git を使います。SDK の生成とテストには Node.js 24 と npm も必要です。Python は使いません。
+[Shiki CLI v0.14.1](https://github.com/ks250206/shiki-lang/releases/tag/v0.14.1)（Edition 2026、Linux x86_64）と Git を使います。SDK の生成とテストには Node.js 24 と npm も必要です。Python は使いません。
 
 ```sh
 # リポジトリのルートで実行
@@ -31,7 +31,7 @@ npm run check
 
 ```sh
 shiki add keiyaku --path ../keiyaku
-shiki add kensa --git https://github.com/ks250206/kensa.git --rev d6fa99461943ae70239eafd8a14cd29f802cc012
+shiki add kensa --git https://github.com/ks250206/kensa.git --rev f5a81e710219eff942d804a4db6fa757c2a32ef0
 ```
 
 `keiyaku.Api` に、名前付きの `Model` と HTTP 操作を表す `Operation` を渡します。例えば、次の操作は `Label` を JSON 文字列として返します。
@@ -106,3 +106,7 @@ async function reserve(baseUrl: string) {
 `node scripts/generate.mjs examples/booking/src/spec.shiki examples/booking --routes` は SDK に加えて [src/routes.shiki](examples/booking/src/routes.shiki) を生成します。アプリで `routes.Handlers` を実装し、`routes.routes(実装値)` の各組（メソッド、OpenAPI パス、操作の列挙値）をアダプターで登録します。パスの変換、入力の読み取り、ハンドラの呼び出しはアダプターが担当します。keiyaku 本体に michi の依存はありません。
 
 各操作は専用の入力型と SDK と共通の結果型を持ちます。[型検査の例](tests/routes.test.mjs) では異なる入力型での実装をコンパイルエラーとして確認します。Shiki は最初の送信関数、TypeScript は末尾の省略可能な fetch 引数を差し替えると通信なしでも試せます。スカラー配列のクエリは同じキーを順番に繰り返します。
+
+## ライセンス
+
+[MIT](LICENSE)。変更点は [CHANGELOG.md](CHANGELOG.md) に記録します。
