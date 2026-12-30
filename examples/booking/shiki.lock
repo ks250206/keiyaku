@@ -6,13 +6,14 @@
       "name": "booking",
       "version": "0.1.0",
       "source": "root",
-      "sha256": "0b3824fde95b02e179c596bdbdf8ab1199905887565076b4d9d00ffa4fd343ed",
+      "sha256": "a6e21e2068de3ba452f27d288f417e800155dd1e836eca6cbae1ba5f4d8b4876",
       "license": null,
       "effects": [],
       "dependencies": {
         "keiyaku": 1,
         "kensa": 2,
-        "michi": 3
+        "michi": 3,
+        "miyabi": 4
       }
     },
     {
@@ -53,6 +54,17 @@
         "Network",
         "Process"
       ],
+      "dependencies": {}
+    },
+    {
+      "name": "miyabi",
+      "version": "0.1.0",
+      "source": "git",
+      "sha256": "74310b71b3e1ce0fe85a73a5b38f16fb08c354a111818035dbd8fd5e01aecb43",
+      "git": "https://github.com/ks250206/miyabi.git",
+      "rev": "851ef7d21de4f866ae5eb5a372430c74391370c4",
+      "license": "MIT",
+      "effects": [],
       "dependencies": {}
     }
   ]

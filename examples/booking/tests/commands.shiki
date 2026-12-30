@@ -1,0 +1,20 @@
+import booking.commands
+import booking.commands.{CreateBookingParams, ListBookingsParams, NewBooking}
+import miyabi.command.{get}
+
+@test fn requests_follow_the_contract() {
+  assert commands.listBookings(ListBookingsParams { room: "桜 A", limit: None }) == get("/rooms/%E6%A1%9C%20A/bookings")
+  assert commands.listBookings(ListBookingsParams { room: "a/b", limit: Some(5) }).url == "/rooms/a%2Fb/bookings?limit=5"
+  let draft = NewBooking { title: "朝会", kind: "meeting", tags: ["dev"], note: None, notify: None }
+  let create = commands.createBooking(CreateBookingParams { room: "a" }, draft)
+  assert create.name == "POST" && create.headers == [("Content-Type", "application/json")]
+  // null は送り、省略した項目は送らない。
+  assert create.body == "{\"title\":\"朝会\",\"kind\":\"meeting\",\"tags\":[\"dev\"],\"note\":null}"
+}
+
+@test fn responses_are_typed() {
+  let body = "{\"id\":1,\"room\":\"a\",\"title\":\"朝会\",\"kind\":\"meeting\",\"tags\":[],\"note\":null}"
+  assert commands.readCreateBooking(body).unwrap().title == "朝会"
+  assert commands.readListBookings("[" + body + "]").unwrap().len() == 1
+  assert commands.readListBookings("<html>").is_err()
+}
