@@ -132,7 +132,16 @@ fn parameters(fields: Array[kensa.Field], location: String, op: String) -> Resul
       return Err(path + ": nullable URL parameters are unsupported")
     }
     match f.schema {
-      kensa.Items(_) | kensa.Record(_, _) => return Err(path + ": expected scalar URL parameter"),
+      kensa.Items(item) => {
+        if location != "query" {
+          return Err(path + ": arrays require query")
+        }
+        match item {
+          kensa.Items(_) | kensa.Record(_, _) => return Err(path + ": expected scalar query items"),
+          _ => (),
+        }
+      },
+      kensa.Record(_, _) => return Err(path + ": expected scalar URL parameter"),
       _ => (),
     }
     result = result.push(j.Object([

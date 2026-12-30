@@ -16,6 +16,11 @@ const sdk = clients(doc);
 await mkdir(join(out, "src"), { recursive: true });
 await writeFile(join(out, "openapi.json"), JSON.stringify(doc, null, 2) + "\n");
 await writeFile(join(out, "client.ts"), sdk.typescript);
+if (process.argv.includes("--routes")) {
+  const routes = join(out, "src/routes.shiki");
+  await writeFile(routes, sdk.routes);
+  execFileSync("shiki", ["fmt", routes], { stdio: "inherit" });
+}
 const path = join(out, "src/client.shiki");
 await writeFile(path, sdk.shiki);
 execFileSync("shiki", ["fmt", path], { stdio: "inherit" });
