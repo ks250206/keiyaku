@@ -15,5 +15,5 @@
 ### 変更
 
 - 対応する Shiki CLI を v0.14.1 に更新
-- kensa を `f5a81e7` に、予約例の michi を `db50ac5` に更新
+- kensa を `2b01c38` に、予約例の michi を `e486c5f` に更新
 - MIT ライセンスを明記
