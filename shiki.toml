@@ -5,4 +5,4 @@ edition = "2026"
 license = "MIT"
 
 [dependencies]
-kensa = { git = "https://github.com/ks250206/kensa.git", rev = "f5a81e710219eff942d804a4db6fa757c2a32ef0" }
+kensa = { git = "https://github.com/ks250206/kensa.git", rev = "2b01c38ccba37c76d56241f3348d01b8eff2c96a" }

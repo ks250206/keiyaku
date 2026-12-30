@@ -31,7 +31,7 @@ npm run check
 
 ```sh
 shiki add keiyaku --path ../keiyaku
-shiki add kensa --git https://github.com/ks250206/kensa.git --rev f5a81e710219eff942d804a4db6fa757c2a32ef0
+shiki add kensa --git https://github.com/ks250206/kensa.git --rev 2b01c38ccba37c76d56241f3348d01b8eff2c96a
 ```
 
 `keiyaku.Api` に、名前付きの `Model` と HTTP 操作を表す `Operation` を渡します。例えば、次の操作は `Label` を JSON 文字列として返します。
