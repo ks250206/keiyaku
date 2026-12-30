@@ -88,7 +88,7 @@ async function reserve(baseUrl: string) {
 - kensa の文字数、列挙、整数の上下限、配列、入れ子のレコード、既定値に対応します。`optional()` は `required` から外し、`allow_null()` は `anyOf` に `null` を加えます。予約の `note` は必須かつ null 可、`notify` は省略可かつ null 不可です。
 - 操作 ID の重複、パス引数の不一致、未定義モデル、項目間比較 `After` などは診断を返します。SDK の識別子は英字で始まる英数字と `_` を使い、予約語や名前の衝突を避けてください。
 - 列挙文字列は TypeScript ではリテラルの共用体、Shiki では `String` です。制約はサーバーで検証します。TypeScript の整数は安全な整数の範囲で扱ってください。
-- `npm run check` では Shiki の fmt・check・lint・test、TypeScript の型検査、OpenAPI 3.1 の検証、サンプルの実行に加え、3 ファイルを一時ディレクトリに再生成して差分を検出します。
+- `npm run check` では Shiki の fmt・check・lint・test、TypeScript の型検査、OpenAPI 3.1 の検証、サンプルの実行に加え、生成物を一時ディレクトリに再生成して差分を検出します。
 
 ## 本文なしの応答・ヘッダー・認証
 
@@ -100,6 +100,37 @@ async function reserve(baseUrl: string) {
 - `security` は Bearer またはヘッダー方式の API キーです。SDK の同じ引数の `credential` に実行時に値を渡します。Bearer の接頭辞は SDK が付けます。
 - `response_headers` はステータスと名前の組です。Shiki は列挙子の末尾に名前と Option の配列を、TypeScript は headers に文字列または null を返します。
 - `media_type` は application/json のみです。異なる形式、本文なしステータスへのモデル指定、未定義ステータスへのヘッダー指定は生成前にエラーになります。
+
+## ブラウザの画面から使う
+
+[Miyabi](https://github.com/ks250206/miyabi) で画面を作る場合は、`--commands` を付けると [src/commands.shiki](examples/booking/src/commands.shiki) も生成します。画面側の URL、メソッド、入出力の型が契約と揃うので、契約を変えて生成し直すと、合わない箇所を型検査で見つけられます。
+
+```sh
+node ../keiyaku/scripts/generate.mjs src/spec.shiki generated --commands
+```
+
+操作ごとに、要求を表す `Command` を返す関数と、成功時の本文を読む `read` で始まる関数ができます。
+
+```shiki
+import commands.{ListBookingsParams, listBookings, readListBookings}
+
+pub fn update(m: Model, action: String, value: String, key: String) -> (Model, Array[Command]) {
+  match action {
+    "reload" => (m, [listBookings(ListBookingsParams { room: m.room, limit: None }).done("loaded").failed("failed")]),
+    "loaded" => match readListBookings(value) {
+      Ok(bookings) => (Model { bookings, ..m }, []),
+      Err(_) => (Model { message: "読み込めませんでした", ..m }, []),
+    },
+    _ => (m, []),
+  }
+}
+```
+
+- 利用側のプロジェクトに miyabi の依存が必要です。keiyaku 本体は miyabi に依存しません。
+- 成功のステータスごとに本文の型が違う操作では、`readSaveNotes201` のように番号が付きます。本文がない操作には作りません。
+- エラーの本文は `Json.decode[Problem](value)` のように、生成した型で読み取ります。
+- URL は同じオリジンの相対パスです。別のサーバーに送るときは `Command { url: base + c.url, ..c }` のように変えます。
+- 応答ヘッダーは読み取れません。
 
 ## 型付きルートとテスト用の送信関数
 

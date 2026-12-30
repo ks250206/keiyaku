@@ -118,6 +118,32 @@ ${lines.join("\n")}
   return encode;
 }
 
+// Path and query parameters of an operation.
+function parameters(op, resolve) {
+  const params = op.parameters.filter(p => p.in !== "header").map(p => ({
+    name: identifier(p.name), optional: !p.required, type: resolve(p.schema, upper(op.operationId) + "Params"), location: p.in,
+  }));
+  if (new Set(params.map(p => p.name)).size !== params.length) throw new Error(op.operationId + ": conflicting parameter names");
+  return params;
+}
+
+// Header values that the caller supplies, and how to send them.
+function requestHeaders(op, doc) {
+  const outgoing = op.parameters.filter(p => p.in === "header").map(p => p.name);
+  const inputs = outgoing.map(name => ({ name: identifier(name.replaceAll("-", "_")), type: { scalar: "string" } }));
+  const values = outgoing.map((name, i) => ({ name, expr: "headers." + inputs[i].name }));
+  if (op.security) {
+    const scheme = doc.components.securitySchemes[Object.keys(op.security[0])[0]];
+    const bearer = scheme.type === "http" && scheme.scheme === "bearer";
+    if (!bearer && !(scheme.type === "apiKey" && scheme.in === "header")) throw new Error("Unsupported security");
+    inputs.push({ name: "credential", type: { scalar: "string" } });
+    values.push({ name: bearer ? "Authorization" : scheme.name,
+      expr: (bearer ? '"Bearer " + ' : "") + "headers.credential" });
+  }
+  if (new Set(inputs.map(v => v.name)).size !== inputs.length) throw new Error(op.operationId + ": conflicting header names");
+  return { inputs, values };
+}
+
 export function clients(doc) {
   const { modelsByName, fields, resolve, reserve } = types(doc.components.schemas);
   const ts = [], sh = [], inputsByOp = [], handlers = [], routes = [], cases = [];
@@ -135,10 +161,7 @@ export function clients(doc) {
       reserve(id);
       const result = upper(id) + "Result", args = upper(id) + "Params";
       reserve(result);
-      const params = op.parameters.filter(p => p.in !== "header").map(p => ({
-        name: identifier(p.name), optional: !p.required, type: resolve(p.schema, args), location: p.in,
-      }));
-      if (new Set(params.map(p => p.name)).size !== params.length) throw new Error(id + ": conflicting parameter names");
+      const params = parameters(op, resolve);
       const tsArgs = ["baseUrl: string"];
       const shArgs = ["send: async fn(http.Request) -> Result[http.Response, String] effects { Async | e }"];
       if (params.length) {
@@ -153,19 +176,8 @@ export function clients(doc) {
         tsArgs.push("body: " + body);
         shArgs.push("body: " + type(modelsByName.get(body), false));
       }
-      const outgoing = op.parameters.filter(p => p.in === "header").map(p => p.name);
-      const inputs = outgoing.map(name => ({ name: identifier(name.replaceAll("-", "_")), type: { scalar: "string" } }));
-      const values = outgoing.map((name, i) => ({ name, expr: "headers." + inputs[i].name }));
-      if (op.security) {
-        const scheme = doc.components.securitySchemes[Object.keys(op.security[0])[0]];
-        const bearer = scheme.type === "http" && scheme.scheme === "bearer";
-        if (!bearer && !(scheme.type === "apiKey" && scheme.in === "header")) throw new Error("Unsupported security");
-        inputs.push({ name: "credential", type: { scalar: "string" } });
-        values.push({ name: bearer ? "Authorization" : scheme.name,
-          expr: (bearer ? '"Bearer " + ' : "") + "headers.credential" });
-      }
+      const { inputs, values } = requestHeaders(op, doc);
       if (inputs.length) {
-        if (new Set(inputs.map(v => v.name)).size !== inputs.length) throw new Error(id + ": conflicting header names");
         const name = upper(id) + "Headers";
         reserve(name);
         ts.push(record(name, inputs, true));
@@ -184,8 +196,8 @@ export function clients(doc) {
       handlers.push("  fn " + id + "(self: Self, input: " + input + ") -> client." + result);
       cases.push("Route" + upper(id));
       routes.push("    (" + quote(method.toUpperCase()) + ", " + quote(path) + ", Route" + upper(id) + "),");
-      const requestHeaders = values.map(v => quote(v.name) + ": " + v.expr);
-      if (body) requestHeaders.unshift('"Content-Type": "application/json"');
+      const tsHeaders = values.map(v => quote(v.name) + ": " + v.expr);
+      if (body) tsHeaders.unshift('"Content-Type": "application/json"');
       const shHeaders = values.map(v => ".with_header(" + quote(v.name) + ", " + v.expr + ")").join("");
       const responses = Object.entries(op.responses).map(([status, response]) => {
         const ok = status.startsWith("2");
@@ -244,7 +256,7 @@ export function clients(doc) {
         ...jsQuery,
         "  const response = await send(target, {",
         `    method: ${verb}, redirect: "manual",`,
-        ...(requestHeaders.length ? ["    headers: { " + requestHeaders.join(", ") + " }," + (body ? " body: JSON.stringify(body)," : "")] : []),
+        ...(tsHeaders.length ? ["    headers: { " + tsHeaders.join(", ") + " }," + (body ? " body: JSON.stringify(body)," : "")] : []),
         "  });",
         "  switch (response.status) {",
         ...responses.map(r => `    case ${r.status}: return { ok: ${r.ok}, status: ${r.status}${r.tsValues.map(v => ", " + v).join("")} };`),
@@ -276,4 +288,70 @@ export function clients(doc) {
   ].join("\n\n");
   return { routes: header + registration + "\n", shiki: header + imports.join("\n") + "\n\n" + sh.join("\n\n") + "\n",
     typescript: header + ts.join("\n\n") + "\n" };
+}
+
+// Emit Miyabi commands for a browser application. Each function describes one
+// request as a value. The application runs it and receives the response body.
+export function commands(doc) {
+  const { modelsByName, fields, resolve, reserve } = types(doc.components.schemas);
+  const helpers = [], body = [];
+  const encode = encoders(fields, helpers);
+  for (const [path, methods] of Object.entries(doc.paths)) {
+    for (const [method, op] of Object.entries(methods)) {
+      const id = identifier(op.operationId);
+      reserve(id);
+      const args = [], lines = [];
+      const params = parameters(op, resolve);
+      const { inputs, values } = requestHeaders(op, doc);
+      for (const [name, members] of [["params", params], ["headers", inputs]]) {
+        if (!members.length) continue;
+        const struct = upper(id) + upper(name);
+        reserve(struct);
+        body.push(record(struct, members, false));
+        args.push(name + ": " + struct);
+      }
+      const text = (value, t) => `url.encode(${value}${t.scalar === "string" ? "" : ".to_string()"}).unwrap()`;
+      const parts = params.filter(p => p.location === "path")
+        .map(p => `.replace(${quote("{" + p.name + "}")}, ${text("params." + p.name, p.type)})`);
+      const query = params.filter(p => p.location === "query");
+      let target = quote(path) + parts.join("");
+      if (query.length) {
+        lines.push("  let mut query: Array[String] = []");
+        for (const p of query) {
+          const item = p.type.array ?? p.type;
+          const push = value => `query = query.push(${quote(encodeURIComponent(p.name) + "=")} + ${text(value, item)})`;
+          const source = p.optional ? "given" : "params." + p.name;
+          const line = p.type.array ? `for item in ${source} { ${push("item")} }` : push(source);
+          lines.push("  " + (p.optional ? `if let Some(given) = params.${p.name} { ${line} }` : line));
+        }
+        lines.push(`  let path = ${target}`, '  let target = if query.is_empty() { path } else { path + "?" + query.join("&") }');
+        target = "target";
+      }
+      let command = `command.request(${quote(method.toUpperCase())}, ${target})`;
+      if (op.requestBody) {
+        const name = reference(op.requestBody), t = modelsByName.get(name);
+        args.push("body: " + type(t, false));
+        const encoder = "write" + upper(id);
+        reserve(encoder);
+        helpers.push(`fn ${encoder}(body: ${type(t, false)}) -> Result[String, String] { Ok(${encode(t, "body", name)}) }`);
+        command = `command.Command { body: ${encoder}(body).unwrap(), ..${command} }.header("Content-Type", "application/json")`;
+      }
+      command += values.map(v => `.header(${quote(v.name)}, ${v.expr})`).join("");
+      body.push(`pub fn ${id}(${args.join(", ")}) -> command.Command {\n${[...lines, "  " + command].join("\n")}\n}`);
+
+      // Operations with one kind of success get one reader. Others get one for each status.
+      const found = Object.entries(op.responses).filter(([status, r]) => status.startsWith("2") && r.content);
+      const single = new Set(found.map(([, r]) => reference(r))).size === 1;
+      for (const [status, response] of single ? found.slice(0, 1) : found) {
+        const reader = "read" + upper(id) + (single ? "" : status);
+        reserve(reader);
+        const t = type(modelsByName.get(reference(response)), false);
+        body.push(`pub fn ${reader}(value: String) -> Result[${t}, String] { Json.decode[${t}](value) }`);
+      }
+    }
+  }
+  const structs = [...fields].map(([name, members]) => record(name, members, false));
+  const all = [...structs, ...helpers, ...body];
+  const imports = ["import miyabi.command", ...(all.some(s => s.includes("url.")) ? ["import std.url"] : [])];
+  return header + imports.join("\n") + "\n\n" + all.join("\n\n") + "\n";
 }

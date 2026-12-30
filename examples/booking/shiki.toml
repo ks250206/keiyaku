@@ -7,3 +7,4 @@ edition = "2026"
 keiyaku = { path = "../.." }
 kensa = { git = "https://github.com/ks250206/kensa.git", rev = "2b01c38ccba37c76d56241f3348d01b8eff2c96a" }
 michi = { git = "https://github.com/ks250206/michi.git", rev = "2603e85f831966fb02feae05d4752df64ad09255" }
+miyabi = { git = "https://github.com/ks250206/miyabi.git", rev = "851ef7d21de4f866ae5eb5a372430c74391370c4" }

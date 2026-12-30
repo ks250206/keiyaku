@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "generate": "node scripts/generate.mjs examples/booking/src/spec.shiki examples/booking --routes",
+    "generate": "node scripts/generate.mjs examples/booking/src/spec.shiki examples/booking --routes --commands",
     "check": "bash scripts/check.sh",
     "test": "node --test tests/*.test.mjs"
   },
