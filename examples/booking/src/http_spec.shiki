@@ -1,0 +1,23 @@
+import keiyaku
+import std.serde
+
+fn main() -> Result[Unit, String] effects { Console } {
+  let op = keiyaku.Operation {
+    id: "clear", method: keiyaku.Method.Delete, path: "/items",
+    responses: [keiyaku.empty_response(204, "Done"), keiyaku.empty_response(205, "Reset")], ..
+  }
+  let read = keiyaku.Operation {
+    id: "readCache", method: keiyaku.Method.Get, path: "/items",
+    responses: [keiyaku.empty_response(304, "Not modified")], ..
+  }
+  let api = keiyaku.Api { title: "HTTP", version: "1", models: [], operations: [op, read] }
+  let doc = keiyaku.openapi_with(api, [
+    keiyaku.HttpOptions {
+      operation_id: op.id, request_headers: ["X-Request"], response_headers: [(204, "ETag")],
+      security: Some(keiyaku.Security.Bearer), ..
+    },
+    keiyaku.HttpOptions { operation_id: read.id, security: Some(keiyaku.Security.ApiKey("X-Key")), .. },
+  ])?
+  println(serde.stringify_json(doc))
+  Ok(())
+}

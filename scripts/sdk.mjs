@@ -12,6 +12,7 @@ function identifier(name) {
 }
 
 function reference(part) {
+  if (Object.keys(part.content ?? {}).join() !== "application/json") throw new Error("Unsupported Content-Type");
   return part.content["application/json"].schema.$ref.split("/").at(-1);
 }
 
@@ -134,7 +135,7 @@ export function clients(doc) {
       reserve(id);
       const result = upper(id) + "Result", args = upper(id) + "Params";
       reserve(result);
-      const params = op.parameters.map(p => ({
+      const params = op.parameters.filter(p => p.in !== "header").map(p => ({
         name: identifier(p.name), optional: !p.required, type: resolve(p.schema, args), location: p.in,
       }));
       if (new Set(params.map(p => p.name)).size !== params.length) throw new Error(id + ": conflicting parameter names");
@@ -152,14 +153,57 @@ export function clients(doc) {
         tsArgs.push("body: " + body);
         shArgs.push("body: " + type(modelsByName.get(body), false));
       }
+      const outgoing = op.parameters.filter(p => p.in === "header").map(p => p.name);
+      const inputs = outgoing.map(name => ({ name: identifier(name.replaceAll("-", "_")), type: { scalar: "string" } }));
+      const values = outgoing.map((name, i) => ({ name, expr: "headers." + inputs[i].name }));
+      if (op.security) {
+        const scheme = doc.components.securitySchemes[Object.keys(op.security[0])[0]];
+        const bearer = scheme.type === "http" && scheme.scheme === "bearer";
+        if (!bearer && !(scheme.type === "apiKey" && scheme.in === "header")) throw new Error("Unsupported security");
+        inputs.push({ name: "credential", type: { scalar: "string" } });
+        values.push({ name: bearer ? "Authorization" : scheme.name,
+          expr: (bearer ? '"Bearer " + ' : "") + "headers.credential" });
+      }
+      if (inputs.length) {
+        if (new Set(inputs.map(v => v.name)).size !== inputs.length) throw new Error(id + ": conflicting header names");
+        const name = upper(id) + "Headers";
+        reserve(name);
+        ts.push(record(name, inputs, true));
+        sh.push(record(name, inputs, false));
+        tsArgs.push("headers: " + name);
+        shArgs.push("headers: " + name);
+      }
+      const requestHeaders = values.map(v => quote(v.name) + ": " + v.expr);
+      if (body) requestHeaders.unshift('"Content-Type": "application/json"');
+      const shHeaders = values.map(v => ".with_header(" + quote(v.name) + ", " + v.expr + ")").join("");
       const responses = Object.entries(op.responses).map(([status, response]) => {
         const ok = status.startsWith("2");
-        return { status, model: reference(response), ok, tag: upper(id) + (ok ? "Ok" : "Error") + status };
+        const tag = upper(id) + (ok ? "Ok" : "Error") + status;
+        const empty = ["204", "205", "304"].includes(status);
+        if (empty && response.content) throw new Error(id + ": unexpected content for " + status);
+        const model = empty ? null : reference(response);
+        const keys = Object.keys(response.headers ?? {});
+        const payload = ok ? "data" : "error";
+        const tsFields = [], tsValues = [], shTypes = [], shValues = [];
+        if (model) {
+          const t = type(modelsByName.get(model), false);
+          tsFields.push(payload + ": " + model);
+          tsValues.push(payload + ": await response.json()");
+          shTypes.push(t);
+          shValues.push("Json.decode[" + t + "](bytes.from_utf8(response.body)?)?");
+        }
+        if (keys.length) {
+          tsFields.push("headers: { " + keys.map(k => quote(k) + ": string | null").join("; ") + " }");
+          tsValues.push("headers: { " + keys.map(k => quote(k) + ": response.headers.get(" + quote(k) + ")").join(", ") + " }");
+          shTypes.push("Array[(String, Option[String])]");
+          shValues.push("[" + keys.map(k => "(" + quote(k) + ", response.header(" + quote(k) + "))").join(", ") + "]");
+        }
+        function variant(parts) { return tag + (parts.length ? "(" + parts.join(", ") + ")" : ""); }
+        return { status, ok, tsFields, tsValues, shType: variant(shTypes), shValue: variant(shValues) };
       });
       ts.push(`export type ${result} =\n` + responses.map(r =>
-        `  | { ok: ${r.ok}; status: ${r.status}; ${r.ok ? "data" : "error"}: ${r.model} }`).join("\n") + ";");
-      sh.push(`pub enum ${result} {\n` + responses.map(r =>
-        `  ${r.tag}(${type(modelsByName.get(r.model), false)}),`).join("\n") + "\n}");
+        "  | { " + ["ok: " + r.ok, "status: " + r.status, ...r.tsFields].join("; ") + " }").join("\n") + ";");
+      sh.push(`pub enum ${result} {\n` + responses.map(r => "  " + r.shType + ",").join("\n") + "\n}");
 
       const jsPath = [], shPath = [], jsQuery = [], shQuery = [];
       for (const p of params) {
@@ -182,10 +226,10 @@ export function clients(doc) {
         ...jsQuery,
         "  const response = await fetch(target, {",
         `    method: ${verb}, redirect: "manual",`,
-        ...(body ? ['    headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),'] : []),
+        ...(requestHeaders.length ? ["    headers: { " + requestHeaders.join(", ") + " }," + (body ? " body: JSON.stringify(body)," : "")] : []),
         "  });",
         "  switch (response.status) {",
-        ...responses.map(r => `    case ${r.status}: return { ok: ${r.ok}, status: ${r.status}, ${r.ok ? "data" : "error"}: await response.json() };`),
+        ...responses.map(r => `    case ${r.status}: return { ok: ${r.ok}, status: ${r.status}${r.tsValues.map(v => ", " + v).join("")} };`),
         '    default: throw new Error("Unexpected status " + response.status);',
         "  }", "}",
       ].join("\n"));
@@ -194,16 +238,17 @@ export function clients(doc) {
         `  let path = ${quote(path)}${shPath.join("")}`,
         ...(shQuery.length ? ["  let mut query: Array[(String, String)] = []", ...shQuery,
           '  let target = if query.is_empty() { path } else { path + "?" + url.build_query(query)? }'] : []),
-        `  let request = http.request(${verb}, ${shQuery.length ? "target" : "path"})${body ? ".with_json_body(" + encode(modelsByName.get(body), "body", body) + ")?" : ""}`,
+        `  let request = http.request(${verb}, ${shQuery.length ? "target" : "path"})${shHeaders}${body ? ".with_json_body(" + encode(modelsByName.get(body), "body", body) + ")?" : ""}`,
         "  let response = await send(request)?",
         "  match response.status {",
-        ...responses.map(r => `    ${r.status} => Ok(${r.tag}(Json.decode[${type(modelsByName.get(r.model), false)}](bytes.from_utf8(response.body)?)?)),`),
+        ...responses.map(r => `    ${r.status} => Ok(${r.shValue}),`),
         '    _ => Err("Unexpected status " + response.status.to_string()),',
         "  }", "}",
       ].join("\n"));
     }
   }
   const imports = ["import std.http", "import std.bytes"];
+  if (!sh.some(s => s.includes("bytes."))) imports.pop();
   if (sh.some(s => s.includes("url."))) imports.push("import std.url");
   return { shiki: header + imports.join("\n") + "\n\n" + sh.join("\n\n") + "\n",
     typescript: header + ts.join("\n\n") + "\n" };

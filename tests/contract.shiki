@@ -71,3 +71,13 @@ fn error(ops: Array[keiyaku.Operation]) -> String {
   let broken = kensa.Schema.Record([kensa.field("label", label).with_default(j.Text("a"))], [])
   assert keiyaku.convert(broken, "Test").is_err()
 }
+
+@test fn unsupported_http_combinations() {
+  let op = find()
+  let api = keiyaku.Api { title: "HTTP", version: "1", models: [], operations: [op] }
+  let opts = keiyaku.HttpOptions { operation_id: "find", .. }
+  assert keiyaku.openapi_with(api, [keiyaku.HttpOptions { media_type: "text/plain", ..opts }]).is_err()
+  assert keiyaku.openapi_with(api, [keiyaku.HttpOptions { request_headers: ["X-A", "x-a"], ..opts }]).is_err()
+  assert keiyaku.openapi_with(api, [keiyaku.HttpOptions { response_headers: [(404, "ETag")], ..opts }]).is_err()
+  assert error([keiyaku.Operation { responses: [keiyaku.Response { status: 204, ..op.responses[0] }], ..op }]).contains("unexpected response model")
+}

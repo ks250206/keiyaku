@@ -19,7 +19,7 @@
       "name": "keiyaku",
       "version": "0.1.0",
       "source": "path",
-      "sha256": "a207f7a5fdbb102bdb1ae56030e8705225304a121d8c30431fcc8674e20a7262",
+      "sha256": "bdd008cb0738767988789ad5c72440dc81ad74690dc72da57046117bfcdedfc2",
       "license": null,
       "effects": [],
       "dependencies": {

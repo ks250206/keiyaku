@@ -149,9 +149,57 @@ fn content(api: Api, name: String) -> Result[j.Value, String] {
   Ok(j.Object([("application/json", j.Object([("schema", reference)]))]))
 }
 
-fn operation(api: Api, op: Operation) -> Result[j.Value, String] {
-  let params = parameters(op.path_params, "path", op.id)?.concat(parameters(op.query, "query", op.id)?)
+/// A bearer token or a key carried in the named request header.
+pub enum Security { Bearer, ApiKey(String) }
+
+pub struct HttpOptions {
+  pub operation_id: String,
+  pub request_headers: Array[String] = [],
+  pub response_headers: Array[(Int, String)] = [],
+  pub security: Option[Security] = None,
+  pub media_type: String = "application/json",
+}
+
+pub fn empty_response(status: Int, description: String) -> Response {
+  Response { status, description, model: "" }
+}
+
+fn header_name(name: String) -> Result[String, String] {
+  let key = name.to_lower()
+  if !identifier(key.replace("-", "_")) || ["content-type", "accept", "authorization", "content-length", "host", "transfer-encoding"].contains(key) {
+    return Err("unsupported header " + name)
+  }
+  Ok(key)
+}
+
+fn header_schema() -> j.Value { j.Object([("type", j.Text("string"))]) }
+
+fn operation(api: Api, op: Operation, options: HttpOptions) -> Result[j.Value, String] {
+  let mut params = parameters(op.path_params, "path", op.id)?.concat(parameters(op.query, "query", op.id)?)
+  if options.media_type != "application/json" {
+    return Err(op.id + ": unsupported Content-Type " + options.media_type)
+  }
+  let mut keys: Array[String] = []
+  for h in options.request_headers {
+    let key = header_name(h)?
+    if keys.contains(key) {
+      return Err(op.id + ": duplicate header " + h)
+    }
+    keys = keys.push(key)
+    params = params.push(j.Object([("in", j.Text("header")), ("name", j.Text(h)), ("required", j.Bool(true)), ("schema", header_schema())]))
+  }
+  for pair in options.response_headers {
+    let _ = op.response(pair.0)?
+  }
   let mut entries = [("operationId", j.Text(op.id)), ("parameters", j.List(params))]
+  if let Some(auth) = options.security {
+    if let ApiKey(name) = auth {
+      if keys.contains(header_name(name)?) {
+        return Err(op.id + ": duplicate security header")
+      }
+    }
+    entries = entries.push(("security", j.List([j.Object([(op.id + "Auth", j.List([]))])])))
+  }
   if let Some(name) = op.body {
     if op.method == Get {
       return Err(op.id + ": GET cannot have a JSON body")
@@ -165,19 +213,42 @@ fn operation(api: Api, op: Operation) -> Result[j.Value, String] {
   let mut responses: Array[(String, j.Value)] = []
   let mut seen: Array[Int] = []
   for r in op.responses {
-    if seen.contains(r.status) || r.status < 200 || r.status > 599 || [204, 205, 304].contains(r.status) {
+    if seen.contains(r.status) || r.status < 200 || r.status > 599 {
       return Err(op.id + ": invalid or duplicate JSON status " + r.status.to_string())
     }
     seen = seen.push(r.status)
-    responses = responses.push((r.status.to_string(), j.Object([
-      ("description", j.Text(r.description)), ("content", content(api, r.model)?),
-    ])))
+    let mut fields = [("description", j.Text(r.description))]
+    if [204, 205, 304].contains(r.status) {
+      if r.model != "" {
+        return Err(op.id + ": unexpected response model for " + r.status.to_string())
+      }
+    } else {
+      fields = fields.push(("content", content(api, r.model)?))
+    }
+    let mut headers: Array[(String, j.Value)] = []
+    let mut seen_headers: Array[String] = []
+    for pair in options.response_headers {
+      if pair.0 == r.status {
+        let key = header_name(pair.1)?
+        if seen_headers.contains(key) {
+          return Err(op.id + ": duplicate response header")
+        }
+        seen_headers = seen_headers.push(key)
+        headers = headers.push((pair.1, j.Object([("schema", header_schema())])))
+      }
+    }
+    if !headers.is_empty() { fields = fields.push(("headers", j.Object(headers))) }
+    responses = responses.push((r.status.to_string(), j.Object(fields)))
   }
   Ok(j.Object(entries.push(("responses", j.Object(responses)))))
 }
 
 /// Preserve declaration order; never depend on hash iteration or the current time.
 pub fn openapi(api: Api) -> Result[j.Value, String] {
+  openapi_with(api, [])
+}
+
+pub fn openapi_with(api: Api, options: Array[HttpOptions]) -> Result[j.Value, String] {
   if api.operations.is_empty() {
     return Err("expected operations")
   }
@@ -207,6 +278,24 @@ pub fn openapi(api: Api) -> Result[j.Value, String] {
       shapes = shapes.push(shape)
     }
   }
+  let mut config: Map[String, HttpOptions] = Map.new()
+  let mut schemes: Array[(String, j.Value)] = []
+  for item in options {
+    let id = item.operation_id
+    if !ids.contains(id) || config.get(id).is_some() {
+      return Err("unknown or duplicate HTTP options for " + id)
+    }
+    config = config.insert(id, item)
+    if let Some(auth) = item.security {
+      let scheme = match auth {
+        Bearer => j.Object([("type", j.Text("http")), ("scheme", j.Text("bearer"))]),
+        ApiKey(name) => j.Object([("type", j.Text("apiKey")), ("in", j.Text("header")), ("name", j.Text(name))]),
+      }
+      schemes = schemes.push((id + "Auth", scheme))
+    }
+  }
+  let mut components = [("schemas", j.Object(models))]
+  if !schemes.is_empty() { components = components.push(("securitySchemes", j.Object(schemes))) }
   let mut routes: Array[(String, j.Value)] = []
   for path in paths {
     let mut methods: Array[(String, j.Value)] = []
@@ -218,7 +307,7 @@ pub fn openapi(api: Api) -> Result[j.Value, String] {
           return Err("duplicate route " + verb + " " + path)
         }
         seen = seen.push(verb)
-        methods = methods.push((verb, operation(api, op)?))
+        methods = methods.push((verb, operation(api, op, config.get(op.id).unwrap_or(HttpOptions { operation_id: op.id, .. }))?))
       }
     }
     routes = routes.push((path, j.Object(methods)))
@@ -227,6 +316,6 @@ pub fn openapi(api: Api) -> Result[j.Value, String] {
     ("openapi", j.Text("3.1.0")),
     ("info", j.Object([("title", j.Text(api.title)), ("version", j.Text(api.version))])),
     ("paths", j.Object(routes)),
-    ("components", j.Object([("schemas", j.Object(models))])),
+    ("components", j.Object(components)),
   ]))
 }
