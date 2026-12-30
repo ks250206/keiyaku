@@ -6,4 +6,4 @@ edition = "2026"
 [dependencies]
 keiyaku = { path = "../.." }
 kensa = { git = "https://github.com/ks250206/kensa.git", rev = "2b01c38ccba37c76d56241f3348d01b8eff2c96a" }
-michi = { git = "https://github.com/ks250206/michi.git", rev = "e486c5ff436d980bb92e48219dee25860d781175" }
+michi = { git = "https://github.com/ks250206/michi.git", rev = "eff4eb4b37a711756fae228e8b8676a62bdd28a6" }
