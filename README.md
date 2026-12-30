@@ -84,8 +84,19 @@ async function reserve(baseUrl: string) {
 
 ## v0.1 の対応範囲
 
-- GET、POST、PUT、PATCH、DELETE に対応します。パス引数は `{room}` のように 1 区間を占める必須値です。パスとクエリには文字列・整数・真偽値を指定できます。本文と応答は JSON のみです。
+- GET、POST、PUT、PATCH、DELETE に対応します。パス引数は `{room}` のように 1 区間を占める必須値です。パスとクエリには文字列・整数・真偽値を指定できます。本文がある場合は application/json に対応します。
 - kensa の文字数、列挙、整数の上下限、配列、入れ子のレコード、既定値に対応します。`optional()` は `required` から外し、`allow_null()` は `anyOf` に `null` を加えます。予約の `note` は必須かつ null 可、`notify` は省略可かつ null 不可です。
 - 操作 ID の重複、パス引数の不一致、未定義モデル、項目間比較 `After` などは診断を返します。SDK の識別子は英字で始まる英数字と `_` を使い、予約語や名前の衝突を避けてください。
 - 列挙文字列は TypeScript ではリテラルの共用体、Shiki では `String` です。制約はサーバーで検証します。TypeScript の整数は安全な整数の範囲で扱ってください。
 - `npm run check` では Shiki の fmt・check・lint・test、TypeScript の型検査、OpenAPI 3.1 の検証、サンプルの実行に加え、3 ファイルを一時ディレクトリに再生成して差分を検出します。
+
+## 本文なしの応答・ヘッダー・認証
+
+[HTTP 契約の例](examples/booking/src/http_spec.shiki) のように、204・205・304 は `keiyaku.empty_response(status, description)` で宣言します。両 SDK は本文を読みません。304 は他の 3xx と同じく成功以外の分岐に入ります。
+
+`openapi_with(api, options)` では操作 ID ごとに以下を指定できます。既存の `openapi(api)` は追加設定なしで使えます。
+
+- `request_headers` は必須の文字列ヘッダーです。SDK の最後の引数に渡し、ハイフンはフィールド名でアンダースコアに置き換えます。
+- `security` は Bearer またはヘッダー方式の API キーです。SDK の同じ引数の `credential` に実行時に値を渡します。Bearer の接頭辞は SDK が付けます。
+- `response_headers` はステータスと名前の組です。Shiki は列挙子の末尾に名前と Option の配列を、TypeScript は headers に文字列または null を返します。
+- `media_type` は application/json のみです。異なる形式、本文なしステータスへのモデル指定、未定義ステータスへのヘッダー指定は生成前にエラーになります。
