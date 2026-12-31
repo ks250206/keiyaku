@@ -1,0 +1,75 @@
+---
+title: Keiyaku 公式ガイド
+description: 共通の API 定義から OpenAPI 3.1 と Shiki・TypeScript クライアントを生成するライブラリ Keiyaku（契約）の公式ガイド。
+template: splash
+hero:
+  title: 'Keiyaku <span>契約</span>'
+  tagline: Shiki と Kensa で書いた単一の API 定義から、OpenAPI 3.1 仕様書と Shiki・TypeScript のクライアントを生成するライブラリです。サーバーのルーティング、入出力の検証、仕様書、両 SDK をひとつの契約で揃えます。
+  image:
+    html: '<img src="./hero.svg" alt="Keiyaku の API 契約と SDK 生成構成図" />'
+  actions:
+    - text: はじめる
+      link: ./guide/start/
+      icon: right-arrow
+    - text: API リファレンス
+      link: ./reference/api/
+      variant: secondary
+---
+
+## ひとつの契約から仕様書と両 SDK を生成する
+
+`keiyaku.Api` に名前付きの `Model`（`kensa.Schema`）と HTTP 操作を表す `Operation` を記述すると、決定的な OpenAPI 3.1 JSON と型付きの Shiki / TypeScript クライアントを自動生成できます。
+
+```shiki
+import keiyaku
+import kensa
+import std.serde
+
+fn main() -> Result[Unit, String] effects { Console } {
+  let api = keiyaku.Api {
+    title: "Items", version: "1",
+    models: [keiyaku.Model { name: "Label", schema: kensa.Schema.Text([]) }],
+    operations: [
+      keiyaku.Operation {
+        id: "findLabel", method: keiyaku.Method.Get, path: "/items/{id}",
+        path_params: [kensa.field("id", kensa.Schema.Integer([]))],
+        responses: [keiyaku.Response { status: 200, description: "Label", model: "Label" }], ..
+      },
+    ],
+  }
+  println(serde.stringify_json(keiyaku.openapi(api)?))
+  Ok(())
+}
+```
+
+同じ `api` 値はそのままサーバーのルーティング（`op.method.verb()` と `op.michi_path()`）や `kensa` による入力・応答の検証にも使い回せるため、実装と仕様書・クライアントの食い違いを防げます。
+
+## 目的から探す
+
+<div class="topics">
+  <a href="./guide/start/">
+    <strong>導入とはじめの一歩</strong>
+    <small>動作環境、shiki.toml と kensa リビジョン整合、予約サンプルの実行、最初の契約定義</small>
+  </a>
+  <a href="./guide/contracts/">
+    <strong>API 契約の設計と kensa 連携</strong>
+    <small>エンドポイント、パス・クエリ引数、本文なし応答、ヘッダー・認証、サーバーでの再利用</small>
+  </a>
+  <a href="./guide/openapi/">
+    <strong>OpenAPI 3.1 の生成とスキーマ変換</strong>
+    <small>kensa.Schema から OpenAPI 3.1 への変換規則、制約の合成、診断エラーと決定的な出力</small>
+  </a>
+  <a href="./guide/sdk-generation/">
+    <strong>SDK・ルート・Miyabi コマンド生成</strong>
+    <small>generate.mjs・sdk.mjs、Shiki / TypeScript SDK、--routes、--commands、テストと型検査</small>
+  </a>
+</div>
+
+すべての公開型・関数・メソッドおよび生成スクリプトの仕様は [API リファレンス](./reference/api/) にまとめています。
+
+## 関連するガイド
+
+- [Kensa](https://ks250206.github.io/kensa/)：JSON とフォームを同じ規則で検証するバリデーションライブラリ（Keiyaku のスキーマ定義に使用）
+- [Michi](https://ks250206.github.io/michi/)：HTTP ルーティングとサーバー処理（`op.michi_path()` や `--routes` と連携）
+- [Miyabi](https://ks250206.github.io/miyabi/)：Shiki で Web 画面を組み立てるリアクティブ UI ライブラリ（`--commands` で画面用 `Command` を生成）
+- [Shiki のガイド](https://ks250206.github.io/shiki-lang/)：Shiki 言語の文法、型、標準ライブラリ（`std.http`・`std.serde`・`std.url` など）
