@@ -4,7 +4,7 @@ Shiki で API を定義し、OpenAPI 3.1 と Shiki・TypeScript のクライア�
 
 ## 試す
 
-[Shiki CLI v0.14.1](https://github.com/ks250206/shiki-lang/releases/tag/v0.14.1)（Edition 2026、Linux x86_64）と Git を使います。SDK の生成とテストには Node.js 24 と npm も必要です。Python は使いません。
+[Shiki CLI v0.15.2](https://github.com/ks250206/shiki-lang/releases/tag/v0.15.2)（Edition 2026、Linux x86_64）と Git を使います。SDK の生成とテストには Node.js 24 と npm も必要です。Python は使いません。
 
 ```sh
 # リポジトリのルートで実行

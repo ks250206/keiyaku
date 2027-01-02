@@ -11,7 +11,7 @@ Keiyaku と生成スクリプトの実行には次のツールを使用します
 
 | ツール | バージョン・備考 | 用途 |
 | --- | --- | --- |
-| Shiki CLI | v0.14.1（Edition 2026、Linux x86_64） | 契約の型検査・実行・テスト・フォーマット |
+| Shiki CLI | v0.15.2（Edition 2026、Linux x86_64） | 契約の型検査・実行・テスト・フォーマット |
 | Git | 任意 | `kensa` などの Git 依存の取得 |
 | Node.js / npm | Node.js 24 と npm | `scripts/generate.mjs` による SDK 生成と検証テスト |
 
@@ -58,7 +58,7 @@ edition = "2026"
 
 [dependencies]
 keiyaku = { path = "../keiyaku" }
-kensa = { git = "https://github.com/ks250206/kensa.git", rev = "2b01c38ccba37c76d56241f3348d01b8eff2c96a" }
+kensa = { git = "https://github.com/ks250206/kensa.git", rev = "99517c07466c5a86275b07c2f0e6bc9316f0b5d6" }
 ```
 
 :::caution[`kensa` のリビジョンを必ず一致させる]
