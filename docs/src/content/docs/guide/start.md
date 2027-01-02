@@ -58,7 +58,7 @@ edition = "2026"
 
 [dependencies]
 keiyaku = { path = "../keiyaku" }
-kensa = { git = "https://github.com/ks250206/kensa.git", rev = "99517c07466c5a86275b07c2f0e6bc9316f0b5d6" }
+kensa = { git = "https://github.com/ks250206/kensa.git", rev = "88fca21072e3f5e7cae73b3e76b84921fc6dabcd" }
 ```
 
 :::caution[`kensa` のリビジョンを必ず一致させる]

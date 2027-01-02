@@ -6,10 +6,8 @@ for pkg in . examples/booking; do
   shiki fmt --check "$pkg"
   shiki check "$pkg" --locked
   shiki lint "$pkg"
+  shiki test "$pkg"
 done
-# Stage 2 hits SHK-B001 codec specialization limit on unused generic Codec fns from kensa in Shiki v0.15.2.
-shiki test --frontend stage0
-shiki test examples/booking
 node_modules/.bin/tsc --noEmit
 
 generated=$(mktemp -d)
